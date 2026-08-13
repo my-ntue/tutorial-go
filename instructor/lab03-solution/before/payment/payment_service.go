@@ -7,8 +7,8 @@ import (
 	"math/rand"
 	"time"
 
-	"go-refactoring-workshop/lab03-payment/client"
-	"go-refactoring-workshop/lab03-payment/repository"
+	"go-refactoring-workshop/instructor/lab03-solution/before/client"
+	"go-refactoring-workshop/instructor/lab03-solution/before/repository"
 )
 
 type CreatePaymentRequest struct {

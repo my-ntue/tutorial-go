@@ -32,3 +32,17 @@ func (b *BankClient) CreateTransfer(account string, amount int64, description st
 	fmt.Printf("[Bank SDK] Transferred %d to account %s\n", amount, account)
 	return "tx_bank_382901", nil
 }
+
+// LinePayClient simulates a LINE Pay provider SDK (New Requirement).
+type LinePayClient struct{}
+
+func (l *LinePayClient) Request(amount int, currency string, orderID string) (string, string, error) {
+	if amount <= 0 {
+		return "", "", errors.New("line pay: invalid amount")
+	}
+	if orderID == "" {
+		return "", "", errors.New("line pay: order ID is required")
+	}
+	fmt.Printf("[LinePay SDK] Requesting payment of %d %s for order %s\n", amount, currency, orderID)
+	return "tx_lp_901823", "0000", nil
+}

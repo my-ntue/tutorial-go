@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"go-refactoring-workshop/lab03-payment/payment"
-	"go-refactoring-workshop/lab03-payment/repository"
+	"go-refactoring-workshop/instructor/lab03-solution/before/payment"
+	"go-refactoring-workshop/instructor/lab03-solution/before/repository"
 	"testing"
 )
 
