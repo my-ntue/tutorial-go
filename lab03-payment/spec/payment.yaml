@@ -1,0 +1,30 @@
+version: v1
+
+domain: payment
+
+endpoints:
+  - name: CreatePayment
+
+    request:
+      amount:
+        type: int
+        required: true
+        description: "Payment amount. Must be greater than 0."
+
+      method:
+        type: string
+        required: true
+        description: "Payment method. Supported: credit_card, bank_transfer."
+
+      customer_id:
+        type: string
+        required: true
+
+    response:
+      payment_id:
+        type: string
+        description: "Unique identifier generated for the transaction."
+
+      status:
+        type: string
+        description: "Final status. Output: success, failed."

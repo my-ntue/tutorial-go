@@ -1,143 +1,100 @@
 # Golang Refactoring Workshop: Instructor's Teaching Guide
 
-此教學指南專門針對 **Golang SOLID / Idiomatic Go / Design Patterns / TDD** 演講與 Refactoring 工作坊設計，詳細說明各 Lab 的 Code Smells、探討問題、預期重構方向與教學對應。
+本指南為 Golang SOLID / Idiomatic Go / Design Patterns / TDD 課程之講師手冊，針對課程內的三個 Refactoring Labs 提供引導策略、關鍵提問、架構演進歷程與深度探討。
 
 ---
 
-## 課程安排與難度設計
+## 研討課程大綱與難度演進
 
-本工作坊採「漸進式難度」設計，每個 Lab 約佔 **10 ~ 25 分鐘** 的實作時間，適合穿插於對應的觀念講授之後：
-
-| Lab 編號 | 課程主題 | 難度評級 | 建議插入時機 |
+| Lab 名稱 | 預計時間 | 學習目標 (Learning Objectives) | 刻意設計的 Code Smells |
 | :--- | :--- | :--- | :--- |
-| **Lab 1** | SOLID 原則與 Idiomatic Go | ★★☆☆☆ (2/5) | 講授完 SOLID 核心觀念與 Go 的 Interface 哲學後 |
-| **Lab 2** | Design Pattern 辨識與 Go 特性 | ★★★☆☆ (3/5) | 講授完常見 Go 模式（Adapter, Decorator, Functional Options）後 |
-| **Lab 3** | Spec 變更、TDD 與架構演進 | ★★★★☆ (4/5) | 講授完 TDD 流程、架構分層與 Cross-cutting concerns 處理後 |
+| **Lab 1: Order Processing** | 20-30m | SOLID 原則 (SRP/OCP/ISP/DIP)、Go 小介面哲學、消弭 Java 式命名、精簡結構。 | God Service, 依賴具體 (DIP violation), switch-case 折扣計算 (OCP violation), 臃腫介面。 |
+| **Lab 2: Notification** | 25-35m | 轉接器模式 (Adapter)、策略模式 (Strategy)、裝飾者鏈 (Decorator)、Functional Options。 | Switch 處理各大 SDK, 相同切面程式碼重複拷貝 (Retry/Metrics/Logging/Audit)。 |
+| **Lab 3: Payment API** | 30-40m | Spec 導向開發、TDD 實戰、演進式設計 (Make it work -> Refactor)、綜合橫切關注點抽離。 | 扁平式 SDK 與金額檢查硬編碼於 Controller, 混合業務與基礎設施細節。 |
 
 ---
 
-## Lab 1 — SOLID + Idiomatic Go
+## LAB 1 — 觀念引導與課堂提問
 
-### 1. 刻意加入的 Code Smells
-- **SRP Violation (單一職責原則違背)**:
-  `OrderServiceImpl.CreateOrder()` 同時負責參數驗證、折扣策略計算、持久化呼叫、發送通知與日誌記錄。
-- **OCP Violation (開放封閉原則違背)**:
-  折扣計算使用 `switch customerType`。若明天新增一個 `student_vip` 管道，必須修改此核心函式。
-- **ISP Violation (介面隔離原則違背)**:
-  定義了肥大的 `IOrderRepository`，包含 `Create`、`Update`、`Delete`、`Find`、`FindAll`、`Export`、`Count`，但 Service 僅使用 `Create`。
-- **DIP Violation (依賴倒置原則違背)**:
-  `OrderServiceImpl` 直接在建構子中寫死對 `NewOrderRepositoryImpl()` 的依賴。
-- **Non-idiomatic Go (反 Go 風味命名)**:
-  使用了 Java 風格的 `IOrderRepository` 介面命名與 `OrderRepositoryImpl` 實作類別命名。並且為 Struct 的所有欄位加上了無意義的 `GetID()` / `SetID()` 等 Getter/Setter。
+### 1. 課前基礎 (Before Class)
+學生應已理解 SOLID 的字面定義，以及 Go Interface 的隱式滿足（Structural typing）特性。
 
-### 2. 課堂引導與討論問題 (Questions)
-- ❓ **「如果這個系統的折扣規則永遠不會改變，真的需要拆分它嗎？」**
-  *(引導：重構是為了解決「變更的痛苦」。過度預測未來的設計也是一種 Smell (Over-engineering)。)*
-- ❓ **「`IOrderRepository` 這個介面是誰定義的？是 Repository 還是 Service？」**
-  *(引導：Go 介面的核心哲學是 **Consumer-defined interfaces**。Service 需要什麼行為，就在 Service 端定義小介面，而不是在 infrastructure 端定義大介面丟給別人實作。)*
-- ❓ **「在 Go 中，我們何時該回傳 Interface，何時該回傳 Concrete Type？」**
-  *(引導：Go 社群的常規是 **"Accept interfaces, return structs"**。回傳具體 struct 具有更好的可讀性與 compiler 優化潛力。)*
+### 2. 課堂觀察與引導 (First Observation)
+給學生 3 分鐘閱讀 `lab01-order` 代碼，特別引導他們思考：
+* 如果現在要新增 `premium` 折扣規則與 VIP 加碼，必須改動 `OrderService` 的哪裡？
+* 儲存層從 `MemoryOrderRepository` 轉為 PostgreSQL 時，為什麼 `order/service.go` 需要重新編譯甚至重寫？
 
-### 3. 預期的重構方案 (Expected Refactoring)
-- **拆分介面**：將 `IOrderRepository` 拿掉，改在 `OrderService` 旁定義一個小介面：
-  ```go
-  type OrderSaver interface {
-      SaveOrder(ctx context.Context, order *Order) error
-  }
-  ```
-- **引入策略模式 (Strategy Pattern)**：將折扣策略包裝成 `DiscountStrategy` 介面：
+### 3. 講師關鍵提問 (Questions to Ask)
+- ❓ **「如果這個系統的折扣與 DB 永不變更，重構它的經濟價值在哪裡？」**
+  *（引導：沒有變更痛點就沒有重構的必要，避免過度工程 (Over-engineering)。）*
+- ❓ **「`IOrderRepository` 介面包含了 `Export` 與 `Count`，但 Service 沒用。這個介面是為誰設計的？」**
+  *（引導：介面不是底層資料庫的宣示，而是**消費者 (Consumer) 宣告它所需要的行為**。在 Go 中介面應放在 Consumer 包。）*
+- ❓ **「我們真的需要 `GetID()` / `SetID()` 這種 Getter/Setter 嗎？」**
+  *（引導：Go 傾向使用單純的 Exported Fields (e.g. `ID`) 表達 DTO 與純資料載體，不需要為了寫 Getter 而寫。）*
+
+---
+
+## LAB 2 — 觀念引導與課堂提問
+
+### 1. 課前基礎 (Before Class)
+理解裝飾者模式 (Decorator) 如何藉由實現相同的介面來做功能包裹（類似 HTTP Middleware 概念）。
+
+### 2. 講師關鍵提問 (Questions to Ask)
+- ❓ **「當我們需要新增 Slack 通知，並且要求 Slack 有 5 次 Retry，我們要修改 `Send()` 的哪幾個 switch？」**
+  *（引導：會發現要修改 validation、retry、metrics、logging 多個地方，這是嚴重的 design pressure。）*
+- ❓ **「我們需要為 Sender 定義 `interface` 還是 `type Sender func(...)` 比較好？」**
+  *（引導：如果介面只有單一方法，在 Go 中以 `type SenderFunc func(...)` 來實作更能發揮函數是一等公民的靈活性。）*
+- ❓ **「什麼時候該用 Functional Options 模式，什麼時候用建構子參數就好？」**
+  *（引導：當可選參數超過 3 個，且大部分有默認值時，Functional Options 能提供優雅的調用 API；少數參數則普通建構子更直接。）*
+
+---
+
+## LAB 3 — 觀念引導與課堂提問
+
+### 1. TDD 演進示範 (Git-style Evolution)
+本 Lab 難度最高，不要讓學生一開始就寫出完美的 Decorator 鏈。建議按照以下步驟引導演進：
+1. **Step 1 (Make it work)**: 學生直接在 `CreatePayment` 的 switch 中加入 `case "line_pay"`，並在最前端塞入 `amount` 上限檢查。
+2. **Step 2 (Observe pain)**: 雖然測試綠燈，但此時核心邏輯已被混雜的 validation、各 SDK 的 API 調用與 retry 機制嚴重弄髒。
+3. **Step 3 (Refactor - Adapter)**: 抽取 `PaymentMethod` 介面，為 CC, Bank, LinePay 撰寫 Adapter。
+4. **Step 4 (Refactor - Decorator)**: 將 Retry、Audit Log、Metrics 從 Adapter 中剝離，宣告為通用的 Decorator 包裹對象。
+
+---
+
+## Idiomatic Go 對照表 (OO Style vs Idiomatic Go)
+
+### 1. Strategy (策略模式)
+- **OO Style**:
   ```go
   type DiscountStrategy interface {
-      Calculate(subTotal float64) float64
+      Calculate(amount int) int
   }
   ```
-  並由 `OrderService` 持有 `map[string]DiscountStrategy`，在外部進行依賴注入 (DIP)。
-- **精簡物件**：消除 Getter/Setter，將 `Order` 的屬性直接公開（若它只是個單純的 DTO/Data Model），或維持封裝但只在必要時提供商業邏輯方法。
-- **Idiomatic Error Wrapping**：將錯誤拋出時使用 `%w` 進行 Wrap。
-
----
-
-## Lab 2 — Design Pattern Recognition
-
-### 1. 刻意加入的 Code Smells
-- **Switch 膨脹與強耦合**:
-  `SendNotification()` 中包含了各大第三方 SDK（Email, LINE, Discord）的初始化與調用。
-- **無關邏輯混雜**:
-  Retry、Logging、Metrics 邏輯與業務邏輯緊密交織在同一個 switch 區塊，導致非常難以寫單體測試（Unit Test）。
-- **SDK API 簽名不一致**:
-  `EmailSDK.SendRawEmail(to, body)`、`LineSDK.PushMessage(userId, content)`、`DiscordSDK.SendWebhook(url, payload)` API 風格截然不同，無法直接統一呼叫。
-
-### 2. 課堂引導與討論問題 (Questions)
-- ❓ **「當我們需要新增 Slack 通知，並且要求 Slack 通知有 Retry 時，我們會被迫改動哪裡？」**
-  *(引導：學生會發現必須修改 `SendNotification()` 本身，這再次違背了 OCP。)*
-- ❓ **「我們真的需要為 Sender 定義一個 `interface` 嗎？還是 Go 的 `type Sender func(...)` 就夠了？」**
-  *(引導：讓學生討論 Interface 與 Function Type 的優缺點。如果只有單一方法，Function Type 通常更精簡且好 Mock。)*
-- ❓ **「如果未來要將 Metrics 從簡單計數器換成 Prometheus SDK，這段程式好改嗎？」**
-  *(引導：說明如何透過 Adapter 與 Decorator 隔絕第三方依賴。)*
-
-### 3. 預期的重構方案 (Expected Refactoring)
-- **套用轉接器模式 (Adapter Pattern)**：
-  設計一個統一的 `Sender` 介面：
+- **Idiomatic Go**:
   ```go
-  type Sender interface {
-      Send(ctx context.Context, target string, msg string) error
-  }
+  type DiscountFunc func(int) int
   ```
-  分別為 `EmailSDK`、`LineSDK`、`DiscordSDK` 實作轉接器類別（例如 `EmailAdapter`）。
-- **套用裝飾者模式 (Decorator Pattern)**：
-  將 Logging、Retry、Metrics 拆分成多個 `Sender` 的裝飾者：
+  *討論：當策略只有一個核心算法且無狀態時，Function Type 更直覺、更好宣告與 Mock。*
+
+### 2. Builder (建造者模式) vs Functional Options
+- **OO Style**:
   ```go
-  type LoggingDecorator struct { next Sender }
-  type RetryDecorator struct { next Sender }
+  ServerBuilder.SetPort(80).SetLogger(l).Build()
   ```
-  透過組合（Composition）的方式，實現「只有 external notification 有 retry，所有通知都有 logging」的需求。
-- **套用 Functional Options Pattern**：
-  若初始化設定（Retry 次數、Log 前綴等）增多，使用 Functional Options 來建構：
+- **Idiomatic Go (Functional Options)**:
   ```go
-  BuildSender(adapter, WithRetry(3), WithLogger("LINE-LOG"))
+  NewServer(WithPort(80), WithLogger(l))
   ```
 
----
-
-## Lab 3 — Spec + TDD + Architecture
-
-### 1. 刻意加入的 Code Smells
-- **扁平式邏輯耦合**:
-  `CreatePayment()` 裡面直接用 `if req.Method != ...` 來判斷通道。
-- **缺乏領域邊界 (Domain Boundary)**:
-  商務驗證（Amount 限制）沒有被隔離在專屬的 Domain Model 或 Method 內，而是直接寫在 API Handler 入口。
-
-### 2. 課堂引導與討論問題 (Questions)
-- ❓ **「當新規格（LINE Pay 最大金額 10萬，Bank Transfer 最大金額 50萬）下達時，如果我們先寫實作再補測試，會遇到什麼問題？」**
-  *(引導：引導學生體驗 TDD 的紅燈到綠燈流程。)*
-- ❓ **「LINE Pay 需要 Retry，Credit Card 需要 Metrics，這是在 CreatePayment 內部寫 `if-else` 好，還是透過 Decorator 好？」**
-  *(引導：把 Lab 2 學到的 Decorator 套用到 Lab 3 的實體 PaymentMethod，讓學生體會「模式可以跨領域組合複用」。)*
-
-### 3. 預期的重構方案 (Expected Refactoring)
-- **TDD 實踐**：
-  在 `main_test.go` 中加入 `TestCreatePayment_NewSpecRequirements`，預先定義金額限制、LINE Pay 管道等測資，確保測試紅燈。
-- **演進式架構**：
-  將付款管道抽象化為 `PaymentMethod` 介面：
+### 3. Command (命令模式)
+- **OO Style**:
   ```go
-  type PaymentMethod interface {
-      Pay(amount int) error
-  }
+  type Command interface { Execute() error }
   ```
-  在 `BankTransfer.Pay()` 和 `LinePay.Pay()` 中分別實作其最大金額限制邏輯。
-- **Cross-cutting concerns 解決**：
-  重複利用 Decorator 概念，宣告 `AuditLogger`、`RetryPayment`、`MetricsCollector` 來包裝 `PaymentMethod`，在 `init()` 或 Service 工廠內組裝成最終鏈條。
+- **Idiomatic Go**:
+  ```go
+  type Command func() error
+  ```
 
----
-
-## 核心思考：SOLID / Design Pattern / Idiomatic Go 的映射關係
-
-本工作坊的終極目標是讓學生理解：**SOLID 是指引，Idiomatic Go 是寫法，Design Pattern 是自然湧現的結果。**
-
-```text
-God Service (SRP Violation)   ──> 拆分成獨立小元件 (SRP)
-Concrete Coupling (DIP)       ──> 透過構造子注入小介面 (DIP + Consumer-defined Interface)
-switch-case (OCP Violation)    ──> Strategy Pattern (策略模式)
-Incompatible SDK APIs         ──> Adapter Pattern (轉接器模式)
-Cross-cutting Concerns        ──> Decorator Pattern (裝飾者模式) / Middleware
-Complex Constructors          ──> Functional Options Pattern (Go 特色模式)
-```
+### 4. Singleton (單例模式)
+- **非推薦**: 全域全裸的全域變數。
+- **Idiomatic Go**: 藉由 `sync.Once` 延遲初始化，或是透過建構子顯示注入依賴物件（Explicit dependency injection），大幅提升可測試性。
