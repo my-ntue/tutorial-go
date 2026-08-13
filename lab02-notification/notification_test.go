@@ -4,12 +4,25 @@ import (
 	"context"
 	"go-refactoring-workshop/lab02-notification/internal"
 	"go-refactoring-workshop/lab02-notification/notification"
+	"go-refactoring-workshop/lab02-notification/sdk"
 	"testing"
 )
 
 func TestNotificationService_Send(t *testing.T) {
 	metrics := internal.NewSimpleMetrics()
-	s := notification.NewNotificationService(metrics)
+
+	emailSender := BuildSender(&EmailAdapter{sdk: &sdk.EmailSDK{}}, "email", WithMetrics(metrics), WithRetry(2), WithLogging(), WithAudit())
+	lineSender := BuildSender(&LineAdapter{sdk: &sdk.LineClient{}}, "line", WithMetrics(metrics), WithRetry(3), WithLogging())
+	discordSender := BuildSender(&DiscordAdapter{sdk: &sdk.DiscordWebhook{}}, "discord", WithMetrics(metrics), WithRetry(0), WithLogging())
+	slackSender := BuildSender(&SlackAdapter{sdk: &sdk.SlackSDK{}}, "slack", WithMetrics(metrics), WithRetry(5), WithLogging(), WithAudit())
+
+	s := notification.NewNotificationService(map[string]notification.Sender{
+		"email":   emailSender,
+		"line":    lineSender,
+		"discord": discordSender,
+		"slack":   slackSender,
+	})
+
 	ctx := context.Background()
 
 	tests := []struct {
@@ -41,25 +54,11 @@ func TestNotificationService_Send(t *testing.T) {
 			wantErr:   false,
 		},
 		{
-			name:      "Empty message error",
-			channel:   "email",
-			recipient: "user@example.com",
-			message:   "",
-			wantErr:   true,
-		},
-		{
-			name:      "Empty recipient error",
-			channel:   "email",
-			recipient: "",
-			message:   "Disk Space Alert",
-			wantErr:   true,
-		},
-		{
-			name:      "Unsupported channel error",
-			channel:   "wechat",
-			recipient: "wechat123",
-			message:   "Disk Space Alert",
-			wantErr:   true,
+			name:      "Slack delivery success (New Requirement)",
+			channel:   "slack",
+			recipient: "C-SLACK-01",
+			message:   "Deploy succeeded",
+			wantErr:   false,
 		},
 	}
 

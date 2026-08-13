@@ -43,3 +43,20 @@ func (d *DiscordWebhook) Execute(webhookURL string, payload DiscordPayload) (int
 	fmt.Printf("[DiscordWebhook] Sent content: %s\n", payload.Content)
 	return 204, nil
 }
+
+// SlackSDK Simulation (New Requirement)
+type SlackSDK struct{}
+
+type SlackResponse struct {
+	OK      bool
+	Error   string
+	Message string
+}
+
+func (s *SlackSDK) PostMessage(channelID string, text string, metadata map[string]string) (*SlackResponse, error) {
+	if channelID == "" || text == "" {
+		return &SlackResponse{OK: false, Error: "missing channel or text"}, errors.New("slack: bad request")
+	}
+	fmt.Printf("[SlackSDK] Posted message to %s (meta: %v): %s\n", channelID, metadata, text)
+	return &SlackResponse{OK: true, Message: "posted successfully"}, nil
+}
