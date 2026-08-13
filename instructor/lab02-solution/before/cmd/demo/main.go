@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
-	"go-refactoring-workshop/lab02-notification/internal"
-	"go-refactoring-workshop/lab02-notification/notification"
+	"go-refactoring-workshop/instructor/lab02-solution/before/internal"
+	"go-refactoring-workshop/instructor/lab02-solution/before/notification"
 )
 
 func main() {
