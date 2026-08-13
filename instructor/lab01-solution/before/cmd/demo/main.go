@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"go-refactoring-workshop/lab01-order/order"
+	"go-refactoring-workshop/instructor/lab01-solution/before/order"
 )
 
 func main() {

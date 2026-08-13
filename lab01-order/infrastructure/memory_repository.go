@@ -6,67 +6,54 @@ import (
 	"sync"
 )
 
+type OrderRecord struct {
+	ID           string
+	CustomerID   string
+	CustomerType string
+	Subtotal     int
+	Discount     int
+	ShippingFee  int
+	Total        int
+	Status       string
+}
+
 type MemoryOrderRepository struct {
 	mu sync.RWMutex
-	db map[string]interface{}
+	db map[string]*OrderRecord
 }
 
 func NewMemoryOrderRepository() *MemoryOrderRepository {
 	return &MemoryOrderRepository{
-		db: make(map[string]interface{}),
+		db: make(map[string]*OrderRecord),
 	}
 }
 
-func (r *MemoryOrderRepository) Create(ctx context.Context, id string, order interface{}) error {
+// Save stores order data mapping from order domain struct (Decoupled via adapters or simple type conversion)
+func (r *MemoryOrderRepository) Save(ctx context.Context, id string, customerID string, customerType string, subtotal, discount, shipping, total int, status string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.db[id]; ok {
 		return errors.New("order already exists")
 	}
-	r.db[id] = order
+	r.db[id] = &OrderRecord{
+		ID:           id,
+		CustomerID:   customerID,
+		CustomerType: customerType,
+		Subtotal:     subtotal,
+		Discount:     discount,
+		ShippingFee:  shipping,
+		Total:        total,
+		Status:       status,
+	}
 	return nil
 }
 
-func (r *MemoryOrderRepository) FindByID(ctx context.Context, id string) (interface{}, error) {
+func (r *MemoryOrderRepository) FindByID(ctx context.Context, id string) (*OrderRecord, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	order, ok := r.db[id]
+	o, ok := r.db[id]
 	if !ok {
 		return nil, errors.New("order not found")
 	}
-	return order, nil
-}
-
-// Below are mock implementations to satisfy a bloated IOrderRepository if casted,
-// but since the service directly depends on *MemoryOrderRepository, it compiles.
-func (r *MemoryOrderRepository) Update(ctx context.Context, id string, order interface{}) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.db[id] = order
-	return nil
-}
-
-func (r *MemoryOrderRepository) Delete(ctx context.Context, id string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.db, id)
-	return nil
-}
-
-func (r *MemoryOrderRepository) FindByCustomerID(ctx context.Context, customerID string) ([]interface{}, error) {
-	return nil, nil
-}
-
-func (r *MemoryOrderRepository) List(ctx context.Context, limit, offset int) ([]interface{}, error) {
-	return nil, nil
-}
-
-func (r *MemoryOrderRepository) Count(ctx context.Context) (int, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return len(r.db), nil
-}
-
-func (r *MemoryOrderRepository) Export(ctx context.Context, format string) ([]byte, error) {
-	return []byte("csv data"), nil
+	return o, nil
 }

@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"go-refactoring-workshop/lab01-order/order"
+	"go-refactoring-workshop/instructor/lab01-solution/before/order"
 	"testing"
 )
 

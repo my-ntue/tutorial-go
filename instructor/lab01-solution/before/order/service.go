@@ -3,7 +3,7 @@ package order
 import (
 	"context"
 	"fmt"
-	"go-refactoring-workshop/lab01-order/infrastructure"
+	"go-refactoring-workshop/instructor/lab01-solution/before/infrastructure"
 )
 
 // OrderServiceImpl is a God Service.

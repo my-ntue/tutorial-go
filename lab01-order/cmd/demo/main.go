@@ -3,30 +3,63 @@ package main
 import (
 	"context"
 	"fmt"
+	"go-refactoring-workshop/lab01-order/infrastructure"
 	"go-refactoring-workshop/lab01-order/order"
 )
 
+// RepositoryAdapter converts the clean domain Save call into the infrastructure's Save call.
+type RepositoryAdapter struct {
+	repo *infrastructure.MemoryOrderRepository
+}
+
+func (a *RepositoryAdapter) Save(ctx context.Context, o *order.Order) error {
+	return a.repo.Save(ctx, o.ID, o.CustomerID, o.CustomerType, o.Subtotal, o.Discount, o.ShippingFee, o.Total, o.Status)
+}
+
 func main() {
 	ctx := context.Background()
-	s := order.NewOrderServiceImpl()
 
-	items := []order.OrderItem{
-		{ProductID: "PROD-01", Name: "Mechanical Keyboard", Price: 1500, Quantity: 1},
-		{ProductID: "PROD-02", Name: "Gaming Mouse", Price: 600, Quantity: 1},
+	// 1. Initialize infrastructure
+	memRepo := infrastructure.NewMemoryOrderRepository()
+	notifier := infrastructure.NewConsoleNotification()
+	logger := infrastructure.NewAuditLogger()
+
+	// 2. Define OCP-compliant Discount Policies (Strategy Pattern / Functions)
+	policies := map[string]order.DiscountPolicy{
+		"normal": order.DiscountPolicyFunc(func(subtotal int) int {
+			return 0
+		}),
+		"vip": order.DiscountPolicyFunc(func(subtotal int) int {
+			// VIP: 10% discount + additional 5% discount if subtotal >= 5000
+			base := subtotal / 10
+			if subtotal >= 5000 {
+				base += subtotal * 5 / 100
+			}
+			return base
+		}),
+		"student": order.DiscountPolicyFunc(func(subtotal int) int {
+			return subtotal * 5 / 100
+		}),
+		"premium": order.DiscountPolicyFunc(func(subtotal int) int {
+			// New requirement: Premium customer receives 15% discount
+			return subtotal * 15 / 100
+		}),
 	}
 
-	o, err := s.CreateOrder(ctx, "ORD-2026", "CUST-99", "vip", items)
+	// 3. Dependency Injection (DIP)
+	repoAdapter := &RepositoryAdapter{repo: memRepo}
+	s := order.NewOrderService(repoAdapter, notifier, logger, policies)
+
+	items := []order.OrderItem{
+		{ProductID: "PROD-01", Name: "Mechanical Keyboard", Price: 3000, Quantity: 2}, // Subtotal: 6000
+	}
+
+	o, err := s.CreateOrder(ctx, "ORD-2026-VIP", "CUST-VIP", "vip", items)
 	if err != nil {
-		fmt.Printf("Error creating order: %v\n", err)
+		fmt.Printf("Error: %v\n", err)
 		return
 	}
 
-	fmt.Printf("\n--- Order Created Successfully ---\n")
-	fmt.Printf("Order ID:      %s\n", o.GetID())
-	fmt.Printf("Customer Type: %s\n", o.GetCustomerType())
-	fmt.Printf("Subtotal:      %d\n", o.GetSubtotal())
-	fmt.Printf("Discount:      %d\n", o.GetDiscount())
-	fmt.Printf("Shipping Fee:  %d\n", o.GetShippingFee())
-	fmt.Printf("Total:         %d\n", o.GetTotal())
-	fmt.Printf("Status:        %s\n", o.GetStatus())
+	fmt.Printf("\n--- [SOLUTION] VIP Order Created (Subtotal >= 5000) ---\n")
+	fmt.Printf("Total: %d (Discount: %d, Shipping: %d)\n", o.Total, o.Discount, o.ShippingFee)
 }
