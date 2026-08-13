@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"math/rand"
 	"time"
-
-	"go-refactoring-workshop/lab03-payment/client"
-	"go-refactoring-workshop/lab03-payment/repository"
 )
 
 type CreatePaymentRequest struct {
@@ -23,16 +20,14 @@ type CreatePaymentResponse struct {
 }
 
 type PaymentService struct {
-	ccClient   *client.CreditCardClient
-	bankClient *client.BankClient
-	repo       *repository.MemoryPaymentRepository
+	store   PaymentStore
+	methods map[string]PaymentMethod
 }
 
-func NewPaymentService(repo *repository.MemoryPaymentRepository) *PaymentService {
+func NewPaymentService(store PaymentStore, methods map[string]PaymentMethod) *PaymentService {
 	return &PaymentService{
-		ccClient:   &client.CreditCardClient{},
-		bankClient: &client.BankClient{},
-		repo:       repo,
+		store:   store,
+		methods: methods,
 	}
 }
 
@@ -41,41 +36,26 @@ func (s *PaymentService) CreatePayment(
 	req CreatePaymentRequest,
 ) (*CreatePaymentResponse, error) {
 
-	// 1. Validation
 	if req.CustomerID == "" {
 		return nil, errors.New("customer ID is required")
 	}
 
-	if req.Method != "credit_card" && req.Method != "bank_transfer" {
+	method, ok := s.methods[req.Method]
+	if !ok {
 		return nil, fmt.Errorf("unsupported payment method: %s", req.Method)
 	}
 
 	rand.Seed(time.Now().UnixNano())
 	paymentID := fmt.Sprintf("PAY-%d", rand.Intn(1000000))
 
-	var providerID string
-	var err error
-
-	// 2. Core dispatch based on payment method
-	switch req.Method {
-	case "credit_card":
-		// Charge credit card
-		fmt.Printf("[LOG] Processing credit card payment for customer %s, amount: %d\n", req.CustomerID, req.Amount)
-		providerID, err = s.ccClient.Charge("default_token", req.Amount)
-
-	case "bank_transfer":
-		// Direct transfer
-		fmt.Printf("[LOG] Processing bank transfer payment for customer %s, amount: %d\n", req.CustomerID, req.Amount)
-		providerID, err = s.bankClient.CreateTransfer("BANK-ACCT-9988", int64(req.Amount), "Order Payment")
-	}
+	providerID, err := method.Pay(ctx, req.Amount, paymentID)
 
 	status := "success"
 	if err != nil {
 		status = "failed"
 	}
 
-	// 3. Save to repository
-	record := &repository.PaymentRecord{
+	record := &PaymentRecord{
 		ID:         paymentID,
 		CustomerID: req.CustomerID,
 		Amount:     req.Amount,
@@ -84,14 +64,13 @@ func (s *PaymentService) CreatePayment(
 		ProviderID: providerID,
 	}
 
-	repoErr := s.repo.Save(ctx, record)
-	if repoErr != nil {
-		return nil, fmt.Errorf("failed to save payment record: %v", repoErr)
+	saveErr := s.store.Save(ctx, record)
+	if saveErr != nil {
+		return nil, fmt.Errorf("failed to save payment record: %w", saveErr)
 	}
 
-	// 4. Handle SDK error mapping
 	if err != nil {
-		return nil, fmt.Errorf("provider execution failed: %w", err)
+		return nil, fmt.Errorf("payment execution failed: %w", err)
 	}
 
 	return &CreatePaymentResponse{
