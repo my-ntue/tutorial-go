@@ -3,31 +3,56 @@ package order
 import (
 	"context"
 	"fmt"
-	"go-refactoring-workshop/lab01-order/infrastructure"
 )
 
 // OrderServiceImpl is a God Service.
 // It directly depends on concrete infrastructure implementations (DIP violation).
 // It contains validation, calculation, persistence, notification, logging, and error handling.
 type OrderServiceImpl struct {
-	repo     *infrastructure.MemoryOrderRepository
-	notifier *infrastructure.ConsoleNotification
-	logger   *infrastructure.AuditLogger
+	repo             OrderCreator
+	notifier         OrderNotifier
+	logger           AuditLogger
+	discountPolicies map[string]DiscountPolicy
 }
 
-func NewOrderServiceImpl() *OrderServiceImpl {
+type OrderCreator interface {
+	Create(ctx context.Context, id string, order interface{}) error
+}
+
+type OrderNotifier interface {
+	SendConfirmation(ctx context.Context, orderID string, total int) error
+}
+
+type AuditLogger interface {
+	Log(ctx context.Context, msg string)
+}
+
+func NewOrderServiceImpl(
+	repo 		OrderCreator,
+	notifier 	OrderNotifier,
+	logger 		AuditLogger,
+	policies 	map[string]DiscountPolicy,
+) *OrderServiceImpl {
 	// Violation of DIP: service constructs its own concrete infrastructure dependencies.
 	return &OrderServiceImpl{
-		repo:     infrastructure.NewMemoryOrderRepository(),
-		notifier: infrastructure.NewConsoleNotification(),
-		logger:   infrastructure.NewAuditLogger(),
+		repo:     			repo,
+		notifier: 			notifier,
+		logger:   			logger,
+		discountPolicies: 	policies,
 	}
 }
 
-// Custom getter to allow test verification of internal memory repo
-func (s *OrderServiceImpl) GetRepo() *infrastructure.MemoryOrderRepository {
-	return s.repo
+type DiscountPolicy interface {
+	CalculateDiscount(subtotal int) int
 }
+
+type DiscountPolicyFunc func(subtotal int) int
+
+func (f DiscountPolicyFunc) CalculateDiscount(subtotal int) int {
+	return f(subtotal)
+}
+
+// Custom getter to allow test verification of internal memory repo
 
 func (s *OrderServiceImpl) CreateOrder(
 	ctx context.Context,
@@ -62,17 +87,12 @@ func (s *OrderServiceImpl) CreateOrder(
 	}
 
 	// 3. Discount calculation (OCP Violation - switch statement)
-	discount := 0
-	switch customerType {
-	case "normal":
-		discount = 0
-	case "vip":
-		discount = subtotal / 10 // 10% discount
-	case "student":
-		discount = subtotal * 5 / 100 // 5% discount
-	default:
+
+	policy, ok := s.discountPolicies[customerType]
+	if !ok{
 		return nil, ErrUnsupportedCustomer
 	}
+	discount := policy.CalculateDiscount(subtotal)
 
 	// 4. Shipping Calculation
 	shippingFee := 100

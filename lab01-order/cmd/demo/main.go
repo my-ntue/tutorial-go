@@ -3,12 +3,41 @@ package main
 import (
 	"context"
 	"fmt"
+	"go-refactoring-workshop/lab01-order/infrastructure"
 	"go-refactoring-workshop/lab01-order/order"
 )
 
 func main() {
 	ctx := context.Background()
-	s := order.NewOrderServiceImpl()
+	repo := infrastructure.NewMemoryOrderRepository()
+	notifier := infrastructure.NewConsoleNotification()
+	logger := infrastructure.NewAuditLogger()
+
+	policies := map[string]order.DiscountPolicy{
+		"normal" : order.DiscountPolicyFunc(func(subtotal int) int {
+			return 0
+		}),
+		"vip" : order.DiscountPolicyFunc(func(subtotal int) int {
+			rate := 10
+			if subtotal >= 5000 {
+				rate = 15
+			}
+			return subtotal * rate / 100
+		}),
+		"student" : order.DiscountPolicyFunc(func(subtotal int) int {
+			return subtotal * 5 / 100
+		}),
+		"premium" : order.DiscountPolicyFunc(func(subtotal int) int{
+			return subtotal * 15 / 100
+		}),
+	}
+
+	s := order.NewOrderServiceImpl(
+		repo,
+		notifier,
+		logger,
+		policies,
+	)
 
 	items := []order.OrderItem{
 		{ProductID: "PROD-01", Name: "Mechanical Keyboard", Price: 1500, Quantity: 1},
